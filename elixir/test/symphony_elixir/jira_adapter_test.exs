@@ -49,6 +49,15 @@ defmodule SymphonyElixir.Jira.AdapterTest do
     assert {:error, :invalid_jira_states} =
              JiraAdapter.validate_config(%{settings | active_states: [42]})
 
+    assert :ok =
+             JiraAdapter.validate_config(tracker_settings(%{"agent_tool_mode" => "full_access"}))
+
+    assert :ok =
+             JiraAdapter.validate_config(tracker_settings(%{"agent_tool_mode" => "disabled"}))
+
+    assert {:error, :invalid_jira_agent_tool_mode} =
+             JiraAdapter.validate_config(tracker_settings(%{"agent_tool_mode" => "write_sometimes"}))
+
     Application.put_env(:symphony_elixir, :jira_client_module, FakeJiraClient)
 
     assert {:ok, ["To Do"]} = JiraAdapter.fetch_issues_by_states(["To Do"])
@@ -57,7 +66,29 @@ defmodule SymphonyElixir.Jira.AdapterTest do
     assert {:ok, ["10001"]} = JiraAdapter.fetch_issues_by_ids(["10001"])
     assert_receive {:jira_ids_called, ["10001"]}
 
-    assert [%{"name" => "jira_rest"}] = JiraAdapter.agent_tool_specs()
+    assert [
+             %{
+               "name" => "jira_rest",
+               "inputSchema" => %{
+                 "properties" => %{"method" => %{"enum" => ["GET"]}}
+               }
+             }
+           ] = JiraAdapter.agent_tool_specs()
+
+    assert [
+             %{
+               "inputSchema" => %{
+                 "properties" => %{
+                   "body" => _,
+                   "method" => %{"enum" => ["GET", "POST", "PUT", "DELETE"]}
+                 }
+               }
+             }
+           ] =
+             JiraAdapter.agent_tool_specs(tracker_settings(%{"agent_tool_mode" => "full_access"}))
+
+    assert [] =
+             JiraAdapter.agent_tool_specs(tracker_settings(%{"agent_tool_mode" => "disabled"}))
 
     assert JiraAdapter.execute_agent_tool(
              "jira_rest",
@@ -66,6 +97,74 @@ defmodule SymphonyElixir.Jira.AdapterTest do
                {:ok, %{status: 200, body: %{"accountId" => "user"}}}
              end
            )["success"]
+  end
+
+  test "jira_rest enforces read-only and disabled modes before calling Jira" do
+    test_pid = self()
+
+    read_response =
+      JiraAgentTool.execute(
+        "jira_rest",
+        %{"method" => "GET", "path" => "/rest/api/3/myself"},
+        tracker_settings: tracker_settings(),
+        jira_client: fn method, path, query, body, opts ->
+          send(test_pid, {:jira_read_called, method, path, query, body, opts})
+          {:ok, %{status: 200, body: %{"accountId" => "user"}}}
+        end
+      )
+
+    assert read_response["success"]
+
+    assert_received {:jira_read_called, "GET", "/rest/api/3/myself", %{}, nil, [tracker_settings: _settings]}
+
+    write_response =
+      JiraAgentTool.execute(
+        "jira_rest",
+        %{"method" => "POST", "path" => "/rest/api/3/issue/10001/comment"},
+        tracker_settings: tracker_settings(),
+        jira_client: fn _method, _path, _query, _body, _opts ->
+          flunk("read-only mode must reject writes before calling Jira")
+        end
+      )
+
+    refute write_response["success"]
+
+    assert Jason.decode!(write_response["output"]) == %{
+             "error" => %{
+               "message" => "jira_rest method POST is not allowed in read_only mode.",
+               "allowedMethods" => ["GET"]
+             }
+           }
+
+    body_response =
+      JiraAgentTool.execute(
+        "jira_rest",
+        %{
+          "method" => "GET",
+          "path" => "/rest/api/3/search/jql",
+          "body" => %{"jql" => "project = SYM"}
+        },
+        tracker_settings: tracker_settings(),
+        jira_client: fn _method, _path, _query, _body, _opts ->
+          flunk("read-only mode must reject request bodies before calling Jira")
+        end
+      )
+
+    refute body_response["success"]
+    assert Jason.decode!(body_response["output"])["error"]["message"] =~ "read_only"
+
+    disabled_response =
+      JiraAgentTool.execute(
+        "jira_rest",
+        %{"method" => "GET", "path" => "/rest/api/3/myself"},
+        tracker_settings: tracker_settings(%{"agent_tool_mode" => "disabled"}),
+        jira_client: fn _method, _path, _query, _body, _opts ->
+          flunk("disabled mode must reject calls before calling Jira")
+        end
+      )
+
+    refute disabled_response["success"]
+    assert Jason.decode!(disabled_response["output"])["error"]["message"] =~ "disabled"
   end
 
   test "client validates provider settings and declares token environments" do
@@ -395,7 +494,7 @@ defmodule SymphonyElixir.Jira.AdapterTest do
 
   test "jira_rest preserves REST status and body while rejecting unsafe arguments" do
     test_pid = self()
-    tracker_settings = tracker_settings()
+    tracker_settings = tracker_settings(%{"agent_tool_mode" => "full_access"})
 
     response =
       JiraAgentTool.execute(
@@ -522,7 +621,20 @@ defmodule SymphonyElixir.Jira.AdapterTest do
 
     assert binding.adapter == JiraAdapter
     assert binding.secret_environment_names == ["JIRA_API_TOKEN", token_env]
-    assert [%{"name" => "jira_rest"}] = binding.tool_specs
+
+    assert [
+             %{
+               "name" => "jira_rest",
+               "inputSchema" => %{
+                 "properties" => %{"method" => %{"enum" => ["GET"]}}
+               }
+             }
+           ] = binding.tool_specs
+
+    assert :ok = Config.validate!()
+
+    write_jira_workflow!(Workflow.workflow_file_path(), "$#{token_env}", "disabled")
+    assert Tracker.bind_agent_tools().tool_specs == []
     assert :ok = Config.validate!()
   end
 
@@ -582,7 +694,7 @@ defmodule SymphonyElixir.Jira.AdapterTest do
     }
   end
 
-  defp write_jira_workflow!(path, token) do
+  defp write_jira_workflow!(path, token, agent_tool_mode \\ "read_only") do
     File.write!(
       path,
       """
@@ -594,6 +706,7 @@ defmodule SymphonyElixir.Jira.AdapterTest do
           email: "agent@example.test"
           api_token: #{Jason.encode!(token)}
           project_key: "SYM"
+          agent_tool_mode: #{Jason.encode!(agent_tool_mode)}
         active_states: ["To Do"]
         terminal_states: ["Done"]
       ---

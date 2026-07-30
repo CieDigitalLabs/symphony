@@ -22,11 +22,13 @@ defmodule SymphonyElixir.Tracker do
   @callback fetch_issues_by_states([String.t()]) :: {:ok, [Issue.t()]} | {:error, term()}
   @callback fetch_issues_by_ids([String.t()]) :: {:ok, [Issue.t()]} | {:error, term()}
   @callback agent_tool_specs() :: [map()]
+  @callback agent_tool_specs(map()) :: [map()]
   @callback execute_agent_tool(String.t(), term(), keyword()) :: map()
   @callback secret_environment_names(map()) :: [String.t()]
   @callback validate_config(map()) :: :ok | {:error, term()}
 
   @optional_callbacks agent_tool_specs: 0,
+                      agent_tool_specs: 1,
                       execute_agent_tool: 3,
                       validate_config: 1
 
@@ -53,7 +55,7 @@ defmodule SymphonyElixir.Tracker do
     %{
       adapter: adapter,
       tracker_settings: tracker_settings,
-      tool_specs: adapter_agent_tool_specs(adapter),
+      tool_specs: adapter_agent_tool_specs(adapter, tracker_settings),
       secret_environment_names: adapter_secret_environment_names(adapter, tracker_settings)
     }
   end
@@ -103,11 +105,16 @@ defmodule SymphonyElixir.Tracker do
     adapter
   end
 
-  defp adapter_agent_tool_specs(adapter) do
-    if Code.ensure_loaded?(adapter) and function_exported?(adapter, :agent_tool_specs, 0) do
-      adapter.agent_tool_specs()
-    else
-      []
+  defp adapter_agent_tool_specs(adapter, tracker_settings) do
+    cond do
+      Code.ensure_loaded?(adapter) and function_exported?(adapter, :agent_tool_specs, 1) ->
+        adapter.agent_tool_specs(tracker_settings)
+
+      Code.ensure_loaded?(adapter) and function_exported?(adapter, :agent_tool_specs, 0) ->
+        adapter.agent_tool_specs()
+
+      true ->
+        []
     end
   end
 

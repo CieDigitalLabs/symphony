@@ -11,7 +11,8 @@ defmodule SymphonyElixir.Jira.Adapter do
   @spec validate_config(map()) :: :ok | {:error, term()}
   def validate_config(tracker_settings) do
     with :ok <- validate_states(tracker_settings.active_states, :missing_jira_active_states),
-         :ok <- validate_states(tracker_settings.terminal_states, :missing_jira_terminal_states) do
+         :ok <- validate_states(tracker_settings.terminal_states, :missing_jira_terminal_states),
+         :ok <- AgentTool.validate_config(tracker_settings) do
       Client.validate_settings(tracker_settings)
     end
   end
@@ -24,6 +25,9 @@ defmodule SymphonyElixir.Jira.Adapter do
 
   @spec agent_tool_specs() :: [map()]
   def agent_tool_specs, do: AgentTool.tool_specs()
+
+  @spec agent_tool_specs(map()) :: [map()]
+  def agent_tool_specs(tracker_settings), do: AgentTool.tool_specs(tracker_settings)
 
   @spec execute_agent_tool(String.t(), term(), keyword()) :: map()
   def execute_agent_tool(tool, arguments, opts), do: AgentTool.execute(tool, arguments, opts)
