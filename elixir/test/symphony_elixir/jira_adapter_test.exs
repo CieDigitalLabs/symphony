@@ -163,7 +163,7 @@ defmodule SymphonyElixir.Jira.AdapterTest do
              )
   end
 
-  test "client retains inward Blocks links and gates only ready Jira issues" do
+  test "client retains inward Block and Blocks links and gates only ready Jira issues" do
     active_blocker = linked_issue("20001", "SYM-10", "In Progress")
     terminal_blocker = linked_issue("20002", "OTHER-20", "Ready for Release")
 
@@ -176,7 +176,7 @@ defmodule SymphonyElixir.Jira.AdapterTest do
         ],
         [
           %{"type" => %{"name" => " Blocks "}, "inwardIssue" => active_blocker},
-          %{"type" => %{"name" => "blocks"}, "inwardIssue" => terminal_blocker},
+          %{"type" => %{"name" => " Block "}, "inwardIssue" => terminal_blocker},
           %{
             "type" => %{"name" => "Relates"},
             "inwardIssue" => linked_issue("20003", "SYM-30", "In Progress")

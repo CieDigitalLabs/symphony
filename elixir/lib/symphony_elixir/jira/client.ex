@@ -317,7 +317,7 @@ defmodule SymphonyElixir.Jira.Client do
 
   defp extract_blocker(%{"type" => %{"name" => type_name}, "inwardIssue" => blocker_issue})
        when is_binary(type_name) and is_map(blocker_issue) do
-    if normalize_state(type_name) == "blocks" do
+    if normalize_state(type_name) in ["block", "blocks"] do
       [blocker_ref(blocker_issue)]
     else
       []
