@@ -152,6 +152,7 @@ defmodule SymphonyElixir.Jira.LiveE2ETest do
           email: "$JIRA_EMAIL"
           api_token: "$JIRA_API_TOKEN"
           project_key: #{Jason.encode!(project_key)}
+          agent_tool_mode: "full_access"
         active_states: [#{Jason.encode!(active_state)}]
         terminal_states: [#{Jason.encode!(terminal_state)}]
       workspace:

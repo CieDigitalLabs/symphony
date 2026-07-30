@@ -258,16 +258,20 @@ codex:
 
 ### Jira Cloud adapter
 
-- Config: use `tracker.kind: jira` with provider `base_url`, `email`, `api_token`, and required
-  `project_key`; the first three default to `JIRA_BASE_URL`, `JIRA_EMAIL`, and `JIRA_API_TOKEN`
-  and accept `$VAR`. Set explicit Jira-native `active_states` and `terminal_states`.
+- Config: use `tracker.kind: jira` with provider `base_url`, `email`, `api_token`, required
+  `project_key`, and optional `agent_tool_mode`; the first three default to `JIRA_BASE_URL`,
+  `JIRA_EMAIL`, and `JIRA_API_TOKEN` and accept `$VAR`. Set explicit Jira-native `active_states`
+  and `terminal_states`.
 - Issues and reads: candidate reads and ID refreshes stay scoped to the configured project and
   requested statuses; `issue.id` is Jira's immutable ID and `issue.identifier` is the issue key.
 - Blockers: inward `Block` or `Blocks` links populate `blocked_by`; issues in Jira's `new` status
   category wait until blockers reach configured terminal states, while in-progress categories keep
   running.
-- Tool: `jira_rest` sends relative `/rest/api/3/` requests host-side with configured Basic auth,
-  strips token environment variables from Codex, and can reach whatever the Jira credential can.
+- Tool: `jira_rest` sends relative `/rest/api/3/` requests host-side with configured Basic auth
+  and strips token environment variables from Codex. `agent_tool_mode` defaults to `read_only`,
+  which advertises and permits only bodyless `GET` requests. `disabled` does not advertise the
+  tool and rejects attempted calls. `full_access` explicitly enables `GET`, `POST`, `PUT`, and
+  `DELETE`, subject to the Jira credential's permissions.
 
 ### Asana adapter
 
